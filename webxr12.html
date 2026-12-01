@@ -15,19 +15,19 @@
           this.isPinching = false;
 
           // 1. Start drawing when thumb and index finger touch
-          this.el.addEventListener('__________________', (evt) => {
+          this.el.addEventListener('pinchstarted', (evt) => {
             this.isPinching = true;
             this.spawnDot(evt.detail.position);
           });
 
           // 2. Keep spawning spheres while pinching and moving
-          this.el.addEventListener('__________________', (evt) => {
+          this.el.addEventListener('pinchmoved', (evt) => {
             if (!this.isPinching) return;
             this.spawnDot(evt.detail.position);
           });
 
           // 3. Stop drawing when fingers open
-          this.el.addEventListener('__________________', () => {
+          this.el.addEventListener('pinchended', () => {
             this.isPinching = false;
           });
         },
