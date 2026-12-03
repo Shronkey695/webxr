@@ -19,13 +19,13 @@
       <a-entity 
         id="leftHand" 
         hand-tracking-controls="hand: left; modelStyle: mesh; modelColor: #f1faee;"
-        ____________________________________="hand: left;">
+        hand-tracking-grab-controls="hand: left;">
       </a-entity>
 
       <a-entity 
         id="rightHand" 
         hand-tracking-controls="hand: right; modelStyle: mesh; modelColor: #f1faee;"
-        ____________________________________="hand: right;">
+        hand-tracking-grab-controls="hand: right;">
       </a-entity>
 
       <!-- Object 1: Red Cube (Completed Example) -->
@@ -42,8 +42,8 @@
         position="0 0.85 -0.45" 
         radius="0.06" 
         color="#ffb703"
-        ______________________
-        ______________________>
+        obb-collider
+        grabbable>
       </a-sphere>
 
       <!-- Object 3: Green Cylinder (Complete the missing components) -->
@@ -51,8 +51,8 @@
         position="0.25 0.86 -0.45" 
         radius="0.045" height="0.14" 
         color="#2a9d8f"
-        ______________________
-        ______________________>
+        obb-collider
+        grabbable>
       </a-cylinder>
 
     </a-scene>
