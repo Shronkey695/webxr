@@ -29,13 +29,13 @@
       </a-entity>
 
       <!-- Object 1: Red Cube (Completed Example) -->
-      <a-box 
+      <a-sphere 
         position="-0.25 0.85 -0.45" 
-        width="0.1" height="0.1" depth="0.1" 
-        color="#e63946"
+        radius="0.6" 
+        color="#white"
         obb-collider
         grabbable>
-      </a-box>
+      </a-sphere>
 
       <!-- Object 2: Gold Sphere (Complete the missing components) -->
       <a-sphere 
@@ -54,6 +54,14 @@
         obb-collider
         grabbable>
       </a-cylinder>
+
+      <a-sphere 
+        position="0.50 0.85 -0.45" 
+        radius="0.3" 
+        color="white"
+        obb-collider
+        grabbable>
+      </a-sphere>
 
     </a-scene>
   </body>
