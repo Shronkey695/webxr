@@ -54,8 +54,8 @@
       <a-sky color="#1d3557"></a-sky>
 
       <!-- Floor & Table -->
-      <a-plane position="0 0 -2" rotation="-90 0 0" width="6" height="6" color="#457b9d" ___________></a-plane>
-      <a-box position="0 0.75 -0.5" width="1.2" height="0.05" depth="0.6" color="#a8dadc" ___________></a-box>
+      <a-plane position="0 0 -2" rotation="-90 0 0" width="6" height="6" color="#457b9d" static-body></a-plane>
+      <a-box position="0 0.75 -0.5" width="1.2" height="0.05" depth="0.6" color="#a8dadc" static-body></a-box>
 
       <!-- Left & Right Hands -->
       <a-entity id="leftHand" hand-tracking-controls="hand: left;" hand-tracking-grab-controls="hand: left;"></a-entity>
@@ -67,7 +67,7 @@
         width="0.1" height="0.1" depth="0.1"
         color="#e63946"
         obb-collider grabbable hold-physics
-        ___________="mass: 1;">
+        static-body="mass: 1;">
       </a-box>
 
       <a-sphere
@@ -75,7 +75,7 @@
         radius="0.06"
         color="#ffb703"
         obb-collider grabbable hold-physics
-        ____________="mass: 0.5;">
+        dynamic-body="mass: 0.5;">
       </a-sphere>
 
       <a-cylinder
@@ -83,7 +83,7 @@
         radius="0.045" height="0.14"
         color="#2a9d8f"
         obb-collider grabbable hold-physics
-        ___________="mass: 0.8;">
+        dynamic-body="mass: 0.8;">
       </a-cylinder>
     </a-scene>
   </body>
