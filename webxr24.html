@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Week 2 Day 4 - Scoring Sensors & VR HUD (Full Reset Fixed)</title>
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-physics-system@v4.2.2/dist/aframe-physics-system.min.js"></script>
+    
+    <script>
+      // Shared global score so multiple targets add together cleanly
+      let totalScore = 0;
+
+      function updateScoreHUD() {
+        const hud = document.querySelector('#scoreBoard');
+        if (hud) {
+          hud.setAttribute('value', `SCORE: ${totalScore}`);
+        }
+      }
+
+      // Synthesizes a clean two-note arcade chime using Web Audio API
+      function playScoreSound() {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(523.25, ctx.currentTime);       // C5
+          osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // E5
+          gain.gain.setValueAtTime(0.25, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.35);
+        } catch (e) {
+          console.warn('Audio blocked until user interaction:', e);
+        }
+      }
+
+      // Resets BOTH the scoreboard back to 0 and all balls back to the desk
+      function resetAllThrowables() {
+        totalScore = 0;
+        updateScoreHUD();
+
+        document.querySelectorAll('[throwable]').forEach((el) => {
+          if (el.components.throwable) {
+            el.components.throwable.resetBall();
+          }
+        });
+      }
+
+      // 1. Reliable Score Sensor Component
+      AFRAME.registerComponent('score-sensor', {
+        schema: {
+          points: { type: 'number', default: 1 },
+          width: { type: 'number', default: 0.42 },
+          height: { type: 'number', default: 0.38 },
+          depth: { type: 'number', default: 0.42 }
+        },
+
+        init: function () {
+          this.sensorPos = new THREE.Vector3();
+          this.ballPos = new THREE.Vector3();
+          this.throwables = [];
+
+          this.el.sceneEl.addEventListener('loaded', () => {
+            this.throwables = Array.from(this.el.sceneEl.querySelectorAll('[throwable]'));
+            updateScoreHUD();
+          });
+        },
+
+        tick: function () {
+          if (this.throwables.length === 0) return;
+
+          this.el.object3D.getWorldPosition(this.sensorPos);
+
+          const halfW = this.data.width / 2;
+          const halfD = this.data.depth / 2;
+
+          for (const ball of this.throwables) {
+            if (ball.dataset.scored === 'true') continue;
+            if (ball.components.throwable && ball.components.throwable.grabbingHand) continue;
+
+            ball.object3D.getWorldPosition(this.ballPos);
+
+            const insideX = Math.abs(this.ballPos.x - this.sensorPos.x) <= halfW;
+            const insideZ = Math.abs(this.ballPos.z - this.sensorPos.z) <= halfD;
+            const insideY = this.ballPos.y >= this.sensorPos.y && this.ballPos.y <= (this.sensorPos.y + this.data.height);
+
+            if (insideX && insideZ && insideY) {
+              ball.dataset.scored = 'true';
+              totalScore += this.data.points;
+              updateScoreHUD();
+              playScoreSound();
+
+              this.el.setAttribute('color', '#06d6a0');
+              setTimeout(() => this.el.setAttribute('color', '#2b2d42'), 450);
+            }
+          }
+        }
+      });
+
+      // 2. Physical VR Reset Button
+      AFRAME.registerComponent('reset-button', {
+        schema: { pressRadius: { type: 'number', default: 0.08 } },
+        init: function () {
+          this.isCoolingDown = false;
+          this.btnPos = new THREE.Vector3();
+          this.fingerPos = new THREE.Vector3();
+          this.baseY = this.el.object3D.position.y;
+          this.defaultColor = this.el.getAttribute('color') || '#e63946';
+          this.hands = [];
+
+          this.el.sceneEl.addEventListener('loaded', () => {
+            this.hands = Array.from(this.el.sceneEl.querySelectorAll('[hand-tracking-controls]'));
+            this.hands.forEach((hand) => {
+              hand.addEventListener('pinchstarted', (evt) => {
+                this.el.object3D.getWorldPosition(this.btnPos);
+                if (evt.detail.position && evt.detail.position.distanceTo(this.btnPos) <= this.data.pressRadius) {
+                  this.triggerReset();
+                }
+              });
+            });
+          });
+        },
+        tick: function () {
+          if (this.isCoolingDown || this.hands.length === 0) return;
+          this.el.object3D.getWorldPosition(this.btnPos);
+          for (const hand of this.hands) {
+            const controls = hand.components['hand-tracking-controls'];
+            if (controls && controls.indexTipPosition) {
+              this.fingerPos.copy(controls.indexTipPosition);
+              if (this.fingerPos.distanceTo(this.btnPos) <= this.data.pressRadius) {
+                this.triggerReset();
+                break;
+              }
+            }
+          }
+        },
+        triggerReset: function () {
+          if (this.isCoolingDown) return;
+          this.isCoolingDown = true;
+          this.el.object3D.position.y = this.baseY - 0.012;
+          this.el.setAttribute('color', '#06d6a0');
+          resetAllThrowables();
+          setTimeout(() => {
+            this.el.object3D.position.y = this.baseY;
+            this.el.setAttribute('color', this.defaultColor);
+            this.isCoolingDown = false;
+          }, 400);
+        }
+      });
+
+      // 3. Working Throwable Component
+      AFRAME.registerComponent('throwable', {
+        schema: {
+          power: { type: 'number', default: 1.5 },
+          upwardAssist: { type: 'number', default: 0.35 },
+          spinFactor: { type: 'number', default: 4.0 },
+          grabDistance: { type: 'number', default: 0.14 }
+        },
+        init: function () {
+          this.grabbingHand = null;
+          this.history = [];
+          this.handPos = new THREE.Vector3();
+          this.objPos = new THREE.Vector3();
+          this.grabOffset = new THREE.Vector3();
+          this.startPos = this.el.object3D.position.clone();
+          this.originalMass = 0.5;
+          this.el.dataset.scored = 'false';
+
+          this.el.addEventListener('body-loaded', () => {
+            if (this.el.body && this.el.body.mass > 0) this.originalMass = this.el.body.mass;
+          });
+
+          this.onPinchStarted = this.onPinchStarted.bind(this);
+          this.onPinchEnded = this.onPinchEnded.bind(this);
+
+          this.el.sceneEl.addEventListener('loaded', () => {
+            const hands = this.el.sceneEl.querySelectorAll('[hand-tracking-controls]');
+            hands.forEach((hand) => {
+              hand.addEventListener('pinchstarted', this.onPinchStarted);
+              hand.addEventListener('pinchended', this.onPinchEnded);
+            });
+          });
+        },
+        resetBall: function () {
+          this.grabbingHand = null;
+          this.history = [];
+          this.el.dataset.scored = 'false';
+          this.el.object3D.position.copy(this.startPos);
+          this.el.object3D.rotation.set(0, 0, 0);
+
+          if (this.el.body) {
+            this.el.body.mass = this.originalMass;
+            this.el.body.type = CANNON.Body.DYNAMIC;
+            this.el.body.updateMassProperties();
+            this.el.body.position.set(this.startPos.x, this.startPos.y, this.startPos.z);
+            this.el.body.previousPosition.set(this.startPos.x, this.startPos.y, this.startPos.z);
+            this.el.body.interpolatedPosition.set(this.startPos.x, this.startPos.y, this.startPos.z);
+            this.el.body.quaternion.set(0, 0, 0, 1);
+            this.el.body.velocity.set(0, 0, 0);
+            this.el.body.angularVelocity.set(0, 0, 0);
+            this.el.body.wakeUp();
+          }
+        },
+        onPinchStarted: function (evt) {
+          if (this.grabbingHand) return;
+          const pinchPos = evt.detail.position;
+          if (!pinchPos) return;
+          this.el.object3D.getWorldPosition(this.objPos);
+
+          if (pinchPos.distanceTo(this.objPos) <= this.data.grabDistance) {
+            this.grabbingHand = evt.target;
+            this.history = [];
+            this.grabOffset.subVectors(this.objPos, pinchPos);
+            if (this.el.body) {
+              if (this.el.body.mass > 0) this.originalMass = this.el.body.mass;
+              this.el.body.type = CANNON.Body.KINEMATIC;
+              this.el.body.velocity.set(0, 0, 0);
+              this.el.body.angularVelocity.set(0, 0, 0);
+            }
+          }
+        },
+        onPinchEnded: function (evt) {
+          if (this.grabbingHand !== evt.target) return;
+          this.grabbingHand = null;
+          this.el.object3D.getWorldPosition(this.objPos);
+
+          if (this.el.body) {
+            this.el.body.mass = this.originalMass;
+            this.el.body.type = CANNON.Body.DYNAMIC;
+            this.el.body.updateMassProperties();
+            this.el.body.position.set(this.objPos.x, this.objPos.y, this.objPos.z);
+            this.el.body.previousPosition.set(this.objPos.x, this.objPos.y, this.objPos.z);
+            this.el.body.interpolatedPosition.set(this.objPos.x, this.objPos.y, this.objPos.z);
+            this.el.body.wakeUp();
+          }
+          this.applyThrowVelocity();
+        },
+        tick: function (time, timeDelta) {
+          if (!this.grabbingHand || !timeDelta || timeDelta <= 0) return;
+          const handControls = this.grabbingHand.components['hand-tracking-controls'];
+          if (handControls && handControls.indexTipPosition) {
+            this.handPos.copy(handControls.indexTipPosition);
+          } else {
+            this.grabbingHand.object3D.getWorldPosition(this.handPos);
+          }
+          const targetPos = new THREE.Vector3().addVectors(this.handPos, this.grabOffset);
+          if (!Number.isFinite(targetPos.x) || !Number.isFinite(targetPos.y) || !Number.isFinite(targetPos.z)) return;
+
+          this.el.object3D.position.copy(targetPos);
+          if (this.el.body) {
+            this.el.body.position.set(targetPos.x, targetPos.y, targetPos.z);
+            this.el.body.previousPosition.set(targetPos.x, targetPos.y, targetPos.z);
+            this.el.body.interpolatedPosition.set(targetPos.x, targetPos.y, targetPos.z);
+          }
+          this.history.push({ pos: targetPos.clone(), dt: timeDelta / 1000 });
+          if (this.history.length > 5) this.history.shift();
+        },
+        applyThrowVelocity: function () {
+          if (this.history.length < 2 || !this.el.body) return;
+          const first = this.history[0];
+          const last = this.history[this.history.length - 1];
+          const totalTime = this.history.slice(1).reduce((sum, item) => sum + item.dt, 0);
+
+          if (totalTime > 0.001) {
+            const velocity = new THREE.Vector3()
+              .subVectors(last.pos, first.pos)
+              .divideScalar(totalTime)
+              .multiplyScalar(this.data.power);
+            velocity.clampLength(0, 15);
+            velocity.y += this.data.upwardAssist;
+
+            if (Number.isFinite(velocity.x) && Number.isFinite(velocity.y) && Number.isFinite(velocity.z)) {
+              this.el.body.velocity.set(velocity.x, velocity.y, velocity.z);
+              const spinX = velocity.z * this.data.spinFactor;
+              if (Number.isFinite(spinX)) this.el.body.angularVelocity.set(spinX, 0, 0);
+            }
+          }
+        }
+      });
+
+      window.addEventListener('keydown', (evt) => {
+        if (evt.key.toLowerCase() === 'r') resetAllThrowables();
+      });
+    </script>
+  </head>
+  <body>
+    <a-scene webxr="optionalFeatures: hand-tracking;" physics="gravity: -9.8; restitution: 0.25;">
+      <a-sky color="#1b263b"></a-sky>
+      <a-plane position="0 0 -2" rotation="-90 0 0" width="8" height="8" color="#415a77" static-body></a-plane>
+      
+      <!-- Desk & VR Reset Button -->
+      <a-box position="0 0.72 -0.45" width="1.2" height="0.05" depth="0.5" color="#778da9" static-body></a-box>
+      <a-entity position="0.45 0.75 -0.32">
+        <a-cylinder radius="0.055" height="0.015" color="#2b2d42"></a-cylinder>
+        <a-cylinder position="0 0.015 0" radius="0.042" height="0.025" color="#e63946" reset-button></a-cylinder>
+        <a-text value="RESET" position="0 0.045 0" rotation="-45 0 0" align="center" width="0.8" color="#ffffff"></a-text>
+      </a-entity>
+
+      <!-- Floating VR Scoreboard -->
+      <a-text id="scoreBoard" value="SCORE: 0" position="0 1.4 -1.8" align="center" width="3.5" color="#fee440"></a-text>
+
+      <!-- Hands -->
+      <a-entity id="leftHand" hand-tracking-controls="hand: left; modelStyle: mesh; modelColor: #f1faee;"></a-entity>
+      <a-entity id="rightHand" hand-tracking-controls="hand: right; modelStyle: mesh; modelColor: #f1faee;"></a-entity>
+
+      <!-- Three Throwable Props -->
+      <a-dodecahedron position="-0.25 0.85 -0.42" radius="0.055" color="#f8f9fa"
+                      throwable="power: 1.4; upwardAssist: 0.3; spinFactor: 4.0;" dynamic-body="shape: sphere; mass: 0.2;"></a-dodecahedron>
+      <a-sphere position="0 0.85 -0.42" radius="0.07" color="#ff9f1c"
+                throwable="power: 1.6; upwardAssist: 0.45; spinFactor: 5.0;" dynamic-body="shape: sphere; mass: 0.6;"></a-sphere>
+      <a-box position="0.22 0.85 -0.42" width="0.09" height="0.09" depth="0.09" color="#e63946"
+             throwable="power: 1.3; upwardAssist: 0.25; spinFactor: 3.0;" dynamic-body="shape: box; mass: 1.2;"></a-box>
+
+      <!-- Hollow Target Bin -->
+      <a-entity id="trashCan" position="0 0 -1.8">
+        <a-box position="0 0.02 0" width="0.45" height="0.04" depth="0.45" color="#2b2d42" static-body score-sensor="points: 1"></a-box>
+        <a-box position="-0.215 0.22 0" width="0.02" height="0.4" depth="0.45" color="#ef233c" static-body></a-box>
+        <a-box position="0.215 0.22 0" width="0.02" height="0.4" depth="0.45" color="#ef233c" static-body></a-box>
+        <a-box position="0 0.22 -0.215" width="0.45" height="0.4" depth="0.02" color="#d90429" static-body></a-box>
+        <a-box position="0 0.22 0.215" width="0.45" height="0.4" depth="0.02" color="#d90429" static-body></a-box>
+      </a-entity>
+    </a-scene>
+  </body>
+</html>
+
